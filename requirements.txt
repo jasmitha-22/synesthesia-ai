@@ -1,0 +1,9 @@
+numpy
+pandas
+matplotlib
+librosa
+soundfile
+ipykernel
+
+#to install enter this command in terminal
+#python -m pip install -r requirements.txt
