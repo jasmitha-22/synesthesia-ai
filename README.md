@@ -2,7 +2,7 @@
 
 **Think Ratatouille, but for music.**
 
-In Ratatouille, Rémy experiences flavors as abstract colors and shapes. Our project takes inspiration from that idea: what would it look like to represent the emotional character of music visually?
+In Ratatouille, Remy experiences flavors as abstract colors and shapes. Our project takes inspiration from that idea: what would it look like to represent the emotional character of music visually?
 
 We are building a music visualizer that combines neural network emotion predictions with beat information to control animated colors, shapes, and movement.
 
