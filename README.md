@@ -29,6 +29,63 @@ We want our visualizer to reflect those changes rather than assign one emotion t
 
 These predictions represent estimated listener perceptions, rather than one objectively correct emotion for a song.
 
+
+## Local Setup
+
+Clone the repository and navigate into the project folder:
+
+```bash
+git clone <repository-url>
+cd synesthesia-ai
+```
+
+Create a Python virtual environment:
+
+```bash
+python3 -m venv .venv
+```
+
+Activate it on macOS/Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Or on Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+Install the required packages:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+In VS Code, select the Python interpreter inside `.venv`.
+For notebooks, select the same environment as the notebook kernel.
+
+### Dataset Setup
+
+Download and extract the DEAM audio and annotations into a local
+`data/` folder inside the project. Keep the extracted folder structures
+and filenames unchanged. Metadata is also useful; the precomputed
+openSMILE features are not required for our initial exploration.
+
+Dataset source: https://cvml.unige.ch/databases/DEAM/
+
+The dataset and virtual environment are excluded from Git.
+Each teammate needs to download the data and create their own environment.
+
+### Initial Exploration
+
+Our first notebook will inspect the dataset structure, match one audio
+recording to its dynamic valence and arousal annotations, and visualize
+the recording and labels before we begin model training.
+
+
 ## Planned Pipeline
 
 We will process an audio recording through two paths:

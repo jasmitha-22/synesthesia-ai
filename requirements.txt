@@ -1,0 +1,11 @@
+numpy
+pandas
+matplotlib
+librosa
+soundfile
+ipykernel
+torch
+tqdm
+
+#to install enter this command in terminal
+#python -m pip install -r requirements.txt
