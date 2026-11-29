@@ -1,7 +1,6 @@
 /* Pure playback-time scene model, shared by p5 and the Node tests. */
 (function (root) {
   'use strict';
-  const rand = n => {const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x);};
   function upperBound(events, time) {
     let lo = 0, hi = events.length;
     while (lo < hi) {const mid = (lo + hi) >>> 1; if (events[mid].time_seconds <= time) lo = mid + 1; else hi = mid;}
@@ -66,29 +65,38 @@
   }
   function sceneAt(rhythm, time) {
     if (time < 0 || time >= rhythm.duration_seconds) return [];
-    const shapes = [];
-    for (const [kind, events] of [['beat', rhythm.beats], ['onset', rhythm.onsets]]) {
-      const end = upperBound(events, time);
-      for (let i = end - 1; i >= 0; i--) {
-        const event = events[i], age = time - event.time_seconds;
-        if (age > 4.5) break;
-        const seed = i * 29 + (kind === 'beat' ? 101 : 7001);
-        const life = 2 + rand(seed) * 2.5;
-        if (age >= life) continue;
-        const count = kind === 'beat' ? 2 : 1 + Math.floor(event.strength * 2);
-        for (let j = 0; j < count; j++) {
-          const id = seed + j * 7;
-          shapes.push({id, born: event.time_seconds, age, life, kind,
-            strength: event.strength, x: .1 + rand(id + 2) * .8, y: .17 + rand(id + 3) * .66,
-            size: (kind === 'beat' ? 32 : 13) + rand(id + 4) * 38,
-            form: Math.floor(rand(id + 5) * 6), rotation: rand(id + 6) * Math.PI * 2});
-        }
-        if (shapes.length >= 96) break;
-      }
+    // Older rhythm JSON has no duration/dynamics descriptors. Display its grid
+    // as rings and attacks as circles, without guessing crescendos or note length.
+    const events = rhythm.visual_events || [
+      ...rhythm.beats.map(e => ({...e, type: 'beat', brightness: .4})),
+      ...rhythm.onsets.filter(e => !rhythm.beats.some(b => Math.abs(b.time_seconds-e.time_seconds) < .08))
+        .map(e => ({...e, type: 'unclassified_attack', brightness: .6})),
+    ].sort((a,b) => a.time_seconds-b.time_seconds);
+    const forms = {short_attack: 'circle', sustained_attack: 'ring', beat: 'ring',
+      unclassified_attack: 'circle', crescendo: 'swirl'};
+    const shapes = [], end = upperBound(events, time);
+    for (let i = end-1; i >= 0; i--) {
+      const event = events[i], age = time-event.time_seconds;
+      if (age > (rhythm.max_visual_lifetime_seconds || 4.5)) break;
+      const duration = event.duration_seconds || 0;
+      const life = event.type === 'crescendo' ? duration+.7
+        : event.type === 'short_attack' ? .35+duration
+        : Math.min(4.5, Math.max(.7, duration+.5));
+      if (age >= life) continue;
+      const strength = Math.max(0, Math.min(1, event.strength));
+      const brightness = event.brightness ?? .5;
+      const form = forms[event.type] || 'circle';
+      shapes.push({id: i, born: event.time_seconds, age, life, kind: event.type,
+        strength, duration, gain: event.gain_db || 0,
+        // Placement is also signal-based: sharper attacks right, brighter sounds high.
+        x: .15+strength*.7, y: .2+(1-brightness)*.6,
+        size: form === 'circle' ? 9+strength*15 : form === 'swirl' ? 50+strength*45 : 32+strength*28,
+        form, rotation: (brightness-.5)*Math.PI});
+      if (shapes.length >= 96) break;
     }
-    return shapes.slice(0, 96);
+    return shapes;
   }
-  const api = {rand, upperBound, emotionAt, smoothEmotionAt, colorAt, sceneAt};
+  const api = {upperBound, emotionAt, smoothEmotionAt, colorAt, sceneAt};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RhythmScene = api;
 })(typeof window !== 'undefined' ? window : globalThis);

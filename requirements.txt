@@ -2,6 +2,7 @@ numpy
 pandas
 matplotlib
 librosa
+scipy>=1.10,<2
 soundfile
 ipykernel
 torch

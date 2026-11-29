@@ -5,8 +5,8 @@ const scene = require('../synesthesai/web/scene.js');
 const rhythm = {duration_seconds: 12, beats: [{time_seconds: 1, strength: 1}, {time_seconds: 8, strength: .7}], onsets: [{time_seconds: 2, strength: .8}]};
 test('shapes are created by events and vanish after their lifetime', () => {
   assert.equal(scene.sceneAt(rhythm, .9).length, 0);
-  assert.equal(scene.sceneAt(rhythm, 1.1).length, 2);
-  assert.ok(scene.sceneAt(rhythm, 2.1).some(s => s.kind === 'onset'));
+  assert.equal(scene.sceneAt(rhythm, 1.1).length, 1);
+  assert.ok(scene.sceneAt(rhythm, 2.1).some(s => s.kind === 'unclassified_attack'));
   assert.equal(scene.sceneAt(rhythm, 7).length, 0);
   assert.equal(scene.sceneAt(rhythm, 12).length, 0);
 });
@@ -52,4 +52,25 @@ test('rapid score reversal gets a gradual 2.5-second color transition', () => {
   const colorBeforeSeek = scene.smoothEmotionAt(samples,6,{});
   scene.smoothEmotionAt(samples,10,{});
   assert.deepEqual(scene.smoothEmotionAt(samples,6,{}), colorBeforeSeek);
+});
+
+test('shape choice, size and lifetime follow audio descriptors rather than event index', () => {
+  const analyzed = {duration_seconds: 20, beats: [], onsets: [], max_visual_lifetime_seconds: 6.7,
+    visual_events: [
+      {time_seconds:1, type:'short_attack', duration_seconds:.06, strength:.8, brightness:.8},
+      {time_seconds:2, type:'sustained_attack', duration_seconds:1.2, strength:.8, brightness:.2},
+      {time_seconds:4, type:'crescendo', duration_seconds:6, strength:1, brightness:.5, gain_db:12},
+    ]};
+  const circle = scene.sceneAt(analyzed,1.1)[0];
+  assert.equal(circle.form, 'circle');
+  assert.ok(circle.size < 30 && circle.life < .6);
+  assert.equal(scene.sceneAt(analyzed,1.8).length,0);
+  const ring = scene.sceneAt(analyzed,2.1)[0];
+  assert.equal(ring.form,'ring');
+  assert.ok(ring.size > circle.size && ring.life > circle.life);
+  const swirl = scene.sceneAt(analyzed,9.5)[0];
+  assert.equal(swirl.form,'swirl');
+  assert.equal(swirl.duration,6);
+  assert.deepEqual(scene.sceneAt(analyzed,9.5),scene.sceneAt(analyzed,9.5));
+  assert.equal(scene.sceneAt(analyzed,11).length,0);
 });

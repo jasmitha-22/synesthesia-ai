@@ -13,6 +13,8 @@ from pathlib import Path
 import librosa
 import numpy as np
 
+from synesthesai.rhythm_features import describe_events
+
 
 def extract_rhythm(
     log_mel: np.ndarray,
@@ -85,8 +87,10 @@ def extract_rhythm(
         active = previous >= 0
         pulse[active] = np.exp(-(frame_times[active] - beat_times[previous[active]]) / pulse_decay_seconds)
     valid = frame_times < duration
+    visual_events, crescendos = describe_events(mel, onset_frames, beat_frames, normalized,
+                                               frame_seconds, duration)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "duration_seconds": duration,
         "duration_is_estimated": duration_seconds is None,
         "sample_rate": int(sr),
@@ -101,6 +105,9 @@ def extract_rhythm(
         "frame_times_seconds": frame_times[valid].tolist(),
         "onset_strength": normalized[valid].tolist(),
         "pulse_envelope": pulse[valid].tolist(),
+        "visual_events": visual_events,
+        "crescendos": crescendos,
+        "max_visual_lifetime_seconds": max([4.5] + [e['duration_seconds'] + .7 for e in crescendos]),
     }
 
 

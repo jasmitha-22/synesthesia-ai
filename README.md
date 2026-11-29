@@ -270,8 +270,10 @@ clearly labeled rhythm-only preview if training normalization is unavailable.
 This runs real rhythm extraction and exposes manual color controls; it does not
 invent CNN scores. **Explore the original demo** also selects preview mode.
 The canvas has no persistent central shape: each beat and onset gives birth to
-short-lived rings, ribbons, translucent shards, soft dabs, spirals, or scattered
-dots. Objects appear in different locations, drift, and dissolve. An interval
+signal-selected circles, rings, and growing swirls. Short attacks create small
+circles; sustained attacks create broader rings; sustained loudness rises
+(crescendos) create swirls. Objects appear at positions derived from attack
+strength and spectral brightness, drift, and dissolve. An interval
 without rhythmic events becomes empty once existing objects have faded.
 
 All objects are reconstructed from audio playback time, including their age,
@@ -394,3 +396,37 @@ score-source information, and numeric valence/arousal values, so color is not th
 only way to access the analysis. Playback status is announced politely; continuous
 score readouts do not create live screen-reader announcements. This text describes
 the analysis and controls; it is not a transcription of vocals or lyrics.
+
+### Audio-driven shape vocabulary
+
+Shape selection is based on measurements from the same full-track spectrogram,
+not a random shape selector or an animation loop. Schema version 2 rhythm exports
+add `visual_events` and `crescendos`; the original beat/onset fields remain.
+
+| Measured event | Shape and behavior |
+| --- | --- |
+| Short attack, estimated duration ≤ 180 ms | Small filled circle, brief fade |
+| Longer attack | Broader ring; longer sound means longer visibility (capped at 4.5 s) |
+| Beat-grid position without an attack | Ring, without inventing a note duration |
+| Sustained loudness rise | Swirl that unfurls and brightens during the measured build |
+
+An attack coinciding with a beat creates one classified event instead of a
+second unrelated beat shape. Relative strength sets position and size; spectral
+brightness sets vertical placement (brighter sounds higher). These positions
+are artistic mappings of measured features, not stereo localization or pitch.
+Color still follows valence/arousal independently. Pausing, seeking, gentle
+motion, and hiding visuals continue to work.
+
+Attack duration is estimated from the local power envelope: after its peak,
+a sustained 9 dB drop or the next attack ends the event. A crescendo needs a
+rise of at least 6 dB across a 1.5-second window, with growth across all four
+successive subintervals after smoothing. Overlapping rise windows become one
+build. Swirls grow over that detected span, then release over 0.7 seconds.
+A single loud hit or abrupt volume step alone does not qualify. These are
+heuristics for the mixed audio; they do not identify instruments, exact note
+lengths, or score-marked musical dynamics. Real recordings still need listening
+checks and may need threshold tuning.
+
+Older rhythm JSON without descriptors remains supported with basic circles and
+rings. Re-extract it to enable measured attack durations and crescendo swirls.
+`Text description & keyboard help` includes the same shape key.

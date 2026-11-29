@@ -78,6 +78,40 @@ class RhythmTests(unittest.TestCase):
         self.assertEqual(result['beats'], [])
         self.assertIsNone(result['tempo_bpm'])
 
+    def test_short_and_sustained_attacks_have_distinct_visual_descriptors(self):
+        audio = np.zeros(SR * 5)
+        for start, duration in ((.5, .05), (2, .7)):
+            t = np.arange(int(SR * duration)) / SR
+            audio[int(start * SR):int(start * SR) + len(t)] = .4 * np.sin(2 * np.pi * 440 * t)
+        result = extract_rhythm(log_mel(audio), sr=SR, hop_length=HOP)
+        attacks = [e for e in result['visual_events'] if e['type'].endswith('_attack')]
+        short = min(attacks, key=lambda e: abs(e['time_seconds'] - .5))
+        sustained = min(attacks, key=lambda e: abs(e['time_seconds'] - 2))
+        self.assertEqual(short['type'], 'short_attack')
+        self.assertLess(short['duration_seconds'], .18)
+        self.assertEqual(sustained['type'], 'sustained_attack')
+        self.assertGreater(sustained['duration_seconds'], .5)
+        self.assertTrue(all(0 <= e['brightness'] <= 1 for e in result['visual_events']))
+
+    def test_crescendo_requires_sustained_growth_not_a_volume_step(self):
+        t = np.arange(SR * 8) / SR
+        carrier = np.sin(2 * np.pi * 440 * t)
+        for name, db in [('ramp', -30 + 6 * np.clip(t - 2, 0, 4)),
+                         ('step', np.where(t < 3, -30, -6)),
+                         ('fall', -6 - 6 * np.clip(t - 2, 0, 4))]:
+            result = extract_rhythm(log_mel(carrier * 10 ** (db / 20)), sr=SR, hop_length=HOP)
+            with self.subTest(name=name):
+                if name == 'ramp':
+                    self.assertEqual(len(result['crescendos']), 1)
+                    event = result['crescendos'][0]
+                    self.assertGreater(event['duration_seconds'], 2)
+                    self.assertGreater(event['gain_db'], 6)
+                    self.assertGreater(event['time_seconds'], 1)
+                    self.assertLess(event['time_seconds'], 3)
+                else:
+                    self.assertEqual(result['crescendos'], [])
+            json.dumps(result, allow_nan=False)
+
     def test_bad_input(self):
         for mel in (np.zeros(10), np.zeros((64, 0)), np.zeros((1, 10)),
                     np.full((64, 10), np.nan), np.full((64, 10), np.inf)):

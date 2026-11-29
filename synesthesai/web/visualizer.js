@@ -45,7 +45,7 @@
     }
   });
   if (reducedMotion.matches) $('visual-state').textContent = 'Visuals paused to respect your reduced-motion preference.';
-  $('track-overview').textContent = `${data.title}. Duration ${format(rhythm.duration_seconds)}. ${rhythm.beats.length} detected beats and ${rhythm.onsets.length} rhythmic accents. Estimated tempo: ${rhythm.tempo_bpm ? Math.round(rhythm.tempo_bpm) + ' beats per minute.' : 'not detected.'}`;
+  $('track-overview').textContent = `${data.title}. Duration ${format(rhythm.duration_seconds)}. ${rhythm.beats.length} detected beats and ${rhythm.onsets.length} rhythmic accents. ${rhythm.crescendos ? rhythm.crescendos.length : 0} sustained loudness rises. Estimated tempo: ${rhythm.tempo_bpm ? Math.round(rhythm.tempo_bpm) + ' beats per minute.' : 'not detected.'}`;
   const peaks = Array.from({length: 120}, (_, i) => {
     const from = Math.floor(i * rhythm.onset_strength.length / 120);
     const to = Math.max(from + 1, Math.floor((i + 1) * rhythm.onset_strength.length / 120));
@@ -205,9 +205,13 @@
       if ($('hide-visuals').checked) return;
       const objects = model.sceneAt(rhythm, time);
       for (const obj of objects) {
-        const seed = obj.id, progress = obj.age / obj.life;
+        const progress = obj.age / obj.life;
         // Short attack and long release: each object is born, moves, and disappears.
-        const envelope = Math.min(1, obj.age / .09) * (1-progress) ** 1.3;
+        const envelope = obj.kind === 'crescendo'
+          ? Math.min(1, obj.age/.2) * (obj.age <= obj.duration
+            ? .35+.65*obj.age/Math.max(.1, obj.duration)
+            : Math.max(0, 1-(obj.age-obj.duration)/.7))
+          : Math.min(1, obj.age / .04) * (1-progress) ** 1.3;
         const color = sceneColor; // Living shapes evolve together through the score spectrum.
         const movement = gentle ? .1 : 1;
         const drift = obj.age * (gentle ? 3 : 18);
@@ -219,45 +223,26 @@
         p.push(); p.translate(x, y); p.rotate(obj.rotation + obj.age * .16 * movement);
         p.stroke(...color, alpha); p.strokeWeight(1.2); p.noFill();
         switch (obj.form) {
-          case 0: // Incomplete rings and their echoes.
-            for (let j = 0; j < 3; j++) {
-              p.stroke(...color, alpha * (1-j*.23));
-              p.arc(0, 0, size*(1+j*.32), size*(1+j*.32), .25+j*.25, 5.2-j*.2);
-            }
+          case 'circle': // Brief attack: compact, short-lived filled circle.
+            p.noStroke(); p.fill(...color, alpha * .9);
+            p.circle(0, 0, size);
             break;
-          case 1: // Floating curved ribbons, with no shared center.
-            for (let j = 0; j < 3; j++) {
-              p.stroke(...color, alpha*(1-j*.2));
-              p.bezier(-size, j*5, -size*.2, -size*.9+j*5, size*.3, size*1.2+j*5, size, j*5);
-            }
+          case 'ring': // Sustained energy: a broader ring that lives with the note.
+            p.ellipse(0, 0, size * 1.8, size * 1.8);
+            p.stroke(...color, alpha*.4);
+            p.ellipse(0, 0, size*1.45, size*1.45);
             break;
-          case 2: // Translucent, asymmetric shards.
-            p.noStroke(); p.fill(...color, alpha*.55);
-            p.triangle(-size*.6, size*.4, size*.8, -size*.5, size*.1, size*.7);
-            p.fill(...color, alpha*.2); p.triangle(-size, 0, size*.2, -size*.8, 0, size*.3);
-            break;
-          case 3: // Soft dabs, rather than a persistent flower.
-            p.noStroke();
-            for (let j = 0; j < 5; j++) {
-              p.fill(...color, alpha * .08);
-              p.ellipse(j*size*.12, Math.sin(j)*size*.2, size*(1-j*.12), size*.75);
-            }
-            break;
-          case 4: // A small spiral that unfurls over its own lifetime.
-            p.beginShape();
-            for (let j = 0; j < 95; j++) {
-              const a = j*.105, r = size*j/120;
-              p.vertex(Math.cos(a)*r, Math.sin(a)*r);
+          case 'swirl': { // A measured loudness rise progressively unfurls the spiral.
+            const growth = Math.min(1, obj.age / Math.max(.1, obj.duration));
+            const steps = Math.floor(22 + growth * 125);
+            p.strokeWeight(1.8); p.beginShape();
+            for (let j = 0; j <= steps; j++) {
+              const angle = j*.105, radius = size*j/147;
+              p.vertex(Math.cos(angle)*radius, Math.sin(angle)*radius);
             }
             p.endShape();
             break;
-          default: // Dispersed pinpricks at the rhythmic accents.
-            p.noStroke();
-            for (let j = 0; j < 8; j++) {
-              const a = model.rand(seed+j)*p.TWO_PI, r = size*(.3+model.rand(seed+j+22));
-              p.fill(...color, alpha*(.3+model.rand(seed+j+11)*.7));
-              p.circle(Math.cos(a)*r, Math.sin(a)*r, 2+model.rand(seed+j+5)*5);
-            }
+          }
         }
         p.pop();
       }
