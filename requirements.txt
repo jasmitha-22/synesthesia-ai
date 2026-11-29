@@ -7,5 +7,7 @@ ipykernel
 torch
 tqdm
 
+streamlit>=1.40,<2
+
 #to install enter this command in terminal
 #python -m pip install -r requirements.txt
