@@ -88,7 +88,7 @@ def predict_emotions(log_mel: np.ndarray, duration: float, stats: dict | None = 
     with torch.inference_mode():
         for start in range(0, len(times), 32):
             batch_times = times[start:start+32]
-            centers = np.rint(batch_times * 22050 / 512).astype(int)
+            centers = np.clip(np.rint(batch_times * 22050 / 512).astype(int), 0, spec.shape[1] - 1)
             batch = np.stack([padded[:, c:c+129] for c in centers])[:, None]
             output = model(torch.from_numpy(batch)).numpy()
             if not np.isfinite(output).all():

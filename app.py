@@ -7,8 +7,9 @@ import streamlit.components.v1 as components
 
 from synesthesai.visualizer import demo_audio, analyze_track, visualizer_html
 from synesthesai.inference import load_stats, model_paths
+from synesthesai.emotion import emotion_figure
 
-st.set_page_config(page_title='Synesthesia · Feel your music', page_icon='✳', layout='wide')
+st.set_page_config(page_title='Synesthesia · Feel your music', layout='wide')
 st.markdown('''<style>
 .stApp { background: #100e13; color: #f5efe4; font-family: 'DM Sans', sans-serif; }
 .block-container { max-width: 1200px; padding-top: 2rem; padding-bottom: 2rem; }
@@ -49,7 +50,7 @@ if 'page_state' not in st.session_state:
     st.session_state.page_state = 'upload'
     st.session_state.upload_id = 0
 state = st.session_state.page_state
-order = {'upload': 0, 'processing': 1, 'blocked': 1, 'ready': 2}
+order = {'upload': 0, 'processing': 1, 'failed': 1, 'blocked': 1, 'ready': 2}
 steps = ['01 / YOUR MUSIC', '02 / FINDING THE FEELING', '03 / IN MOTION']
 st.markdown('<nav aria-label="Workflow progress"><ol class="steps">' + ''.join(
     f'<li class="{"active" if i == order[state] else "complete" if i < order[state] else ""}" '
@@ -67,7 +68,7 @@ def start_job(data, name, stats=None, emotions=None, preview=False):
 def reset():
     st.session_state.page_state = 'upload'
     st.session_state.upload_id += 1
-    for key in ('job', 'result'):
+    for key in ('job', 'result', 'error', 'html', 'emotion_fig'):
         st.session_state.pop(key, None)
     st.rerun()
 
@@ -97,9 +98,12 @@ if state == 'upload':
             except ValueError as exc:
                 setup_error = str(exc)
                 st.error(setup_error)
-        _, default_stats = model_paths()
+        checkpoint, default_stats = model_paths()
+        cnn_available = checkpoint.is_file() and (default_stats.is_file() or stats is not None)
+        if not cnn_available and emotions is None:
+            st.caption(f'CNN not available yet: it needs {checkpoint.name} and a stats.json (looked for {checkpoint}).')
         preview = st.checkbox('Use rhythm-only preview while the CNN is being connected',
-                              value=not default_stats.is_file() and stats is None and emotions is None,
+                              value=not cnn_available and emotions is None,
                               help='The preview extracts real beats and uses manual color controls. Turn this off to use a configured CNN or uploaded predictions.')
         too_large = upload is not None and upload.size > 20 * 1024 * 1024
         if too_large:
@@ -133,15 +137,22 @@ elif state == 'processing':
         result = analyze_track(job['data'], stats=job['stats'], emotions=job['emotions'],
                                preview_only=job['preview_only'], progress=progress)
     except Exception as exc:
-        st.error(f'We couldn’t finish analyzing this track: {exc}')
-        if st.button('Choose another track'):
-            reset()
-        if st.button('Try analysis again'):
-            st.rerun()
+        st.session_state.error = str(exc)
+        st.session_state.page_state = 'failed'
+        st.rerun()
     else:
         st.session_state.result = result
         st.session_state.page_state = 'blocked' if result['emotion_error'] else 'ready'
         st.rerun()
+
+elif state == 'failed':
+    st.markdown('<h2 id="workflow-content" tabindex="-1" class="panel-title">We couldn’t finish this track.</h2>', unsafe_allow_html=True)
+    st.error(st.session_state.get('error', 'Unknown error'))
+    if st.button('Try analysis again', type='primary'):
+        st.session_state.page_state = 'processing'
+        st.rerun()
+    if st.button('Choose another track'):
+        reset()
 
 elif state == 'blocked':
     st.markdown('<h2 id="workflow-content" tabindex="-1" class="panel-title">The rhythm is ready. Emotion needs one more piece.</h2>', unsafe_allow_html=True)
@@ -180,10 +191,18 @@ elif state == 'ready':
     else:
         st.caption('Color follows CNN predictions.' if result['emotion_source'] == 'cnn' else 'Color follows your uploaded score timeline.')
     # No autoplay: browsers require a user gesture. This one player drives music and visuals together.
-    html = visualizer_html(result['audio'], result['rhythm'], job['name'], result['emotions'])
-    if result['emotion_source'] == 'cnn':
-        html = html.replace('Uploaded valence & arousal scores', 'CNN valence & arousal predictions')
-    components.html(html, height=1150, scrolling=True, tab_index=0)
+    if 'html' not in st.session_state:
+        html = visualizer_html(result['audio'], result['rhythm'], job['name'], result['emotions'])
+        if result['emotion_source'] == 'cnn':
+            html = html.replace('Uploaded valence & arousal scores', 'CNN valence & arousal predictions')
+        st.session_state.html = html
+    components.html(st.session_state.html, height=1150, scrolling=True, tab_index=0)
+    if result['emotions']:
+        st.markdown('<h3 class="panel-title">Valence & arousal at a glance</h3>', unsafe_allow_html=True)
+        if 'emotion_fig' not in st.session_state:
+            st.session_state.emotion_fig = emotion_figure(result['mel'], result['emotions'], result['duration'])
+        st.pyplot(st.session_state.emotion_fig, use_container_width=True)
+        st.caption('Valence: negative to positive mood. Arousal: calm to energetic. Predictions use the same 0.5 s grid as the DEAM labels.')
     a, b = st.columns(2)
     with a:
         st.download_button('↓ Rhythm data', json.dumps(result['rhythm'], indent=2), 'rhythm.json', mime='application/json')

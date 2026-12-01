@@ -59,7 +59,7 @@ def analyze_track(data: bytes, *, stats: dict | None = None, emotions: list | No
         raise
     mel.setflags(write=False)
     report('spectrogram', 'done', f'64 mel bands · {mel.shape[1]:,} frames · {duration:.1f} seconds')
-    result = dict(audio=wav, emotions=None, emotion_error=None, duration=duration,
+    result = dict(audio=wav, emotions=None, emotion_error=None, duration=duration, mel = mel,
                   mel_shape=mel.shape, emotion_source='preview' if preview_only else 'cnn')
     report('rhythm', 'running', 'Finding beats and rhythmic accents')
     with ThreadPoolExecutor(max_workers=2) as pool:
