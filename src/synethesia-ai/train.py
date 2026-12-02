@@ -114,6 +114,9 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--gru", action="store_true", help="add the optional GRU block")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default="best.pt")
+
+
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
@@ -156,7 +159,7 @@ def main():
         # ----- [EARLY STOPPING] -----
         if val_loss < best_val - 1e-4:
             best_val, bad_epochs = val_loss, 0
-            torch.save(model.state_dict(), "best.pt")
+            torch.save(model.state_dict(), args.out)
         else:
             bad_epochs += 1
             if bad_epochs >= args.patience:
@@ -164,7 +167,7 @@ def main():
                 break
 
     # ----- final test with the best weights -----
-    model.load_state_dict(torch.load("best.pt", map_location=device))
+    model.load_state_dict(torch.load(args.out, map_location=device))
     P, T, S = predict(model, loaders["test"], device)
 
     mean_pred = np.tile(np.mean([it[2] for it in loaders["train"].dataset.items], axis=0), (len(T), 1))
@@ -173,7 +176,17 @@ def main():
           f"arousal {np.sqrt(np.mean((mean_pred[:, 1] - T[:, 1]) ** 2)):.3f}")
     print_metrics("TEST - window level (every 0.5 s label)", metrics(P, T))
     Ps, Ts = aggregate_by_song(P, T, S)
+    np.savez(args.out.replace(".pt", "_preds.npz"), Ps=Ps, Ts=Ts)
     print_metrics(f"TEST - song level (averaged over each song's windows, {len(Ps)} songs)", metrics(Ps, Ts))
+
+     # song-level mean baseline (same train-mean guess, scored against song averages)
+    train_mean = np.mean([it[2] for it in loaders["train"].dataset.items], axis=0)
+    print("Song-level baseline RMSE: "
+          f"valence {np.sqrt(np.mean((train_mean[0] - Ts[:, 0]) ** 2)):.3f}, "
+          f"arousal {np.sqrt(np.mean((train_mean[1] - Ts[:, 1]) ** 2)):.3f}")
+
+    # save song-level predictions for the scatter plots
+    np.savez(args.out.replace(".pt", "_preds.npz"), Ps=Ps, Ts=Ts)
 
 
 if __name__ == "__main__":
