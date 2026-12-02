@@ -33,35 +33,58 @@
     return {valence: (valence + (previous.valence + last.valence) * .5 * dt) / seconds,
       arousal: (arousal + (previous.arousal + last.arousal) * .5 * dt) / seconds};
   }
-  function rgbToHsl(rgb) {
-    const [r,g,b] = rgb.map(x => x / 255), hi = Math.max(r,g,b), lo = Math.min(r,g,b);
-    const d = hi - lo, light = (hi + lo) / 2;
-    if (!d) return [0, 0, light];
-    let hue = hi === r ? (g-b)/d : hi === g ? (b-r)/d + 2 : (r-g)/d + 4;
-    return [((hue * 60) % 360 + 360) % 360, d / (1 - Math.abs(2*light-1)), light];
+  const toLinear = c => { c /= 255; return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); };
+  const fromLinear = c => {
+    c = Math.max(0, Math.min(1, c));
+    return Math.round(255 * (c <= .0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - .055));
+  };
+  function rgbToOklab(rgb) {
+    const [R, G, B] = rgb.map(toLinear);
+    const l = Math.cbrt(.4122214708 * R + .5363325363 * G + .0514459929 * B);
+    const m = Math.cbrt(.2119034982 * R + .6806995451 * G + .1073969566 * B);
+    const s = Math.cbrt(.0883024619 * R + .2817188376 * G + .6299787005 * B);
+    return [.2104542553 * l + .7936177850 * m - .0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + .4505937099 * s,
+      .0259040371 * l + .7827717662 * m - .8086757660 * s];
   }
-  function hslToRgb([h,s,l]) {
-    const c = (1-Math.abs(2*l-1))*s, x = c*(1-Math.abs((h/60)%2-1)), m = l-c/2;
-    const rgb = h<60 ? [c,x,0] : h<120 ? [x,c,0] : h<180 ? [0,c,x] : h<240 ? [0,x,c] : h<300 ? [x,0,c] : [c,0,x];
-    return rgb.map(v => Math.round((v+m)*255));
+  function oklabToRgb([L, a, b]) {
+    const l = Math.pow(L + .3963377774 * a + .2158037573 * b, 3);
+    const m = Math.pow(L - .1055613458 * a - .0638541728 * b, 3);
+    const s = Math.pow(L - .0894841775 * a - 1.2914855480 * b, 3);
+    return [fromLinear(4.0767416621 * l - 3.3077115913 * m + .2309699292 * s),
+      fromLinear(-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s),
+      fromLinear(-.0041960863 * l - .7034186147 * m + 1.7076147010 * s)];
   }
-  // Unwrap hues once for the whole score plane. Choosing a shortest arc for
-  // every individual sample would introduce jumps where that arc changes sides.
+  // corners = [-V/-A, -V/+A, +V/-A, +V/+A] as RGB triples. The corners themselves are returned exactly.
   function colorAt(emotion, corners) {
     const v = Math.max(0, Math.min(1, (emotion.valence + 1) / 2));
     const a = Math.max(0, Math.min(1, (emotion.arousal + 1) / 2));
-    const hsl = corners.map(rgbToHsl);
-    const reference = (hsl.find(c => c[1] > 1e-8) || hsl[0])[0];
-    const hues = hsl.map(c => c[1] > 1e-8 ? c[0] : reference);
-    const unwrap = (h, ref) => ref + ((h-ref+540)%360)-180;
-    hues[1] = unwrap(hues[1], hues[0]);
-    hues[2] = unwrap(hues[2], hues[0]);
-    hues[3] = unwrap(hues[3], (hues[1]+hues[2])/2);
-    const weights = [(1-v)*(1-a), (1-v)*a, v*(1-a), v*a];
-    const hue = ((hues.reduce((sum, h, i) => sum+h*weights[i], 0)%360)+360)%360;
-    const sat = hsl.reduce((sum, c, i) => sum+c[1]*weights[i], 0);
-    const light = hsl.reduce((sum, c, i) => sum+c[2]*weights[i], 0);
-    return hslToRgb([hue, sat, light]);
+    const lab = corners.map(rgbToOklab);
+    const weights = [(1 - v) * (1 - a), (1 - v) * a, v * (1 - a), v * a];
+    return oklabToRgb([0, 1, 2].map(k => lab.reduce((sum, c, i) => sum + c[k] * weights[i], 0)));
+  }
+  // Percentile rank (0..1) of value within an ascending array; ties share their middle rank.
+  function rank(sorted, value) {
+    if (sorted.length < 2) return .5;
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (sorted[mid] < value) lo = mid + 1; else hi = mid; }
+    const first = lo; hi = sorted.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (sorted[mid] <= value) lo = mid + 1; else hi = mid; }
+    return (first + lo - 1) / 2 / (sorted.length - 1);
+  }
+  // Strengths are normalized by the single loudest onset and brightness sits in a narrow band, so using
+  // the raw values piled every shape into one corner. Ranking each value within this track spreads shapes
+  // over the whole stage while keeping the meaning: sharper attacks sit further right, brighter ones higher.
+  const placements = new WeakMap();
+  function placementFor(rhythm, events) {
+    if (!placements.has(rhythm)) {
+      const asc = list => list.sort((a, b) => a - b);
+      placements.set(rhythm, {
+        strength: asc(events.map(e => Math.max(0, Math.min(1, e.strength)))),
+        brightness: asc(events.map(e => e.brightness ?? .5)),
+      });
+    }
+    return placements.get(rhythm);
   }
   function sceneAt(rhythm, time) {
     if (time < 0 || time >= rhythm.duration_seconds) return [];
@@ -74,7 +97,7 @@
     ].sort((a,b) => a.time_seconds-b.time_seconds);
     const forms = {short_attack: 'circle', sustained_attack: 'ring', beat: 'ring',
       unclassified_attack: 'circle', crescendo: 'swirl'};
-    const shapes = [], end = upperBound(events, time);
+    const shapes = [], end = upperBound(events, time), place = placementFor(rhythm, events);
     for (let i = end-1; i >= 0; i--) {
       const event = events[i], age = time-event.time_seconds;
       if (age > (rhythm.max_visual_lifetime_seconds || 4.5)) break;
@@ -88,15 +111,14 @@
       const form = forms[event.type] || 'circle';
       shapes.push({id: i, born: event.time_seconds, age, life, kind: event.type,
         strength, duration, gain: event.gain_db || 0,
-        // Placement is also signal-based: sharper attacks right, brighter sounds high.
-        x: .15+strength*.7, y: .2+(1-brightness)*.6,
+        x: .12 + rank(place.strength, strength) * .76, y: .18 + (1 - rank(place.brightness, brightness)) * .64,
         size: form === 'circle' ? 9+strength*15 : form === 'swirl' ? 50+strength*45 : 32+strength*28,
         form, rotation: (brightness-.5)*Math.PI});
       if (shapes.length >= 96) break;
     }
     return shapes;
   }
-  const api = {upperBound, emotionAt, smoothEmotionAt, colorAt, sceneAt};
+  const api = {upperBound, emotionAt, smoothEmotionAt, colorAt, sceneAt, rank};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RhythmScene = api;
 })(typeof window !== 'undefined' ? window : globalThis);

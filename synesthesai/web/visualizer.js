@@ -91,7 +91,7 @@
     audio.volume = Number(event.target.value);
     $('volume').setAttribute('aria-valuetext', `${Math.round(audio.volume * 100)} percent`);
   });
-  for (const [id, suffix] of [['intensity', ' visual intensity'], ['transition', ' seconds']]) {
+  for (const [id, suffix] of [['intensity', ' visual intensity'], ['transition', ' seconds'], ['contrast', ' times color contrast']]) {
     const describe = () => $(id).setAttribute('aria-valuetext', $(id).value + suffix);
     $(id).addEventListener('input', describe); describe();
   }
@@ -156,8 +156,15 @@
   for (const id of ['valence', 'arousal']) $(id).addEventListener('input', () => {
     previewFrom = blendedPreview(); previewTarget = preview(); previewStart = performance.now();
   });
+  // The CNN's scores cluster near zero (rarely beyond about +-0.5), so mapping them straight onto [-1, 1]
+  // leaves almost every moment near the middle of the color plane. Stretch for display only: the readouts,
+  // downloads and emotion timeline keep the raw scores. Manual preview sliders are never stretched.
+  const contrast = () => Number($('contrast').value);
+  const stretch = e => ({valence: Math.max(-1, Math.min(1, e.valence * contrast())),
+    arousal: Math.max(-1, Math.min(1, e.arousal * contrast()))});
   const colorEmotionAt = time => samples.length
-    ? model.smoothEmotionAt(samples, time, preview(), transitionSeconds()) : blendedPreview();
+    ? stretch(model.smoothEmotionAt(samples, time, preview(), transitionSeconds())) : blendedPreview();
+  $('contrast').disabled = !samples.length;
   if (samples.length) {
     $('valence').disabled = true;
     $('arousal').disabled = true;
@@ -193,6 +200,9 @@
       const colorEmotion = colorEmotionAt(time);
       const sceneColor = $('freeze').checked && frozenColor ? frozenColor : model.colorAt(colorEmotion, anchors);
       $('transition-value').textContent = transitionSeconds().toFixed(1) + 's';
+      $('contrast-value').textContent = contrast().toFixed(1) + '×';
+      // Arousal -> energy in [0, 1]: calm is dim, small, slow and thin; energetic is bright, big, fast and bold.
+      const energy = (colorEmotion.arousal + 1) / 2;
       const stops = Array.from({length: 17}, (_, i) => {
         const rgb = model.colorAt({valence: -1 + i/8, arousal: colorEmotion.arousal}, anchors);
         return `rgb(${rgb.join(',')}) ${i/16*100}%`;
@@ -203,6 +213,9 @@
       if (samples.length) { $('valence').value = current.valence; $('arousal').value = current.arousal; }
       p.background(8, 8, 13);
       if ($('hide-visuals').checked) return;
+      // Ambient glow behind the shapes: widens and brightens with arousal and swells on each beat.
+      halo(p.width / 2, p.height / 2, Math.min(p.width, p.height) * (.35 + .55 * energy), sceneColor,
+        (gentle ? .5 : 1) * (.04 + .2 * energy + .12 * energy * pulseAt(time)) * intensity);
       const objects = model.sceneAt(rhythm, time);
       for (const obj of objects) {
         const progress = obj.age / obj.life;
@@ -214,14 +227,14 @@
           : Math.min(1, obj.age / .04) * (1-progress) ** 1.3;
         const color = sceneColor; // Living shapes evolve together through the score spectrum.
         const movement = gentle ? .1 : 1;
-        const drift = obj.age * (gentle ? 3 : 18);
-        const x = obj.x * p.width + Math.cos(obj.rotation) * drift;
+        const drift = obj.age * (gentle ? 3 : 6 + 30 * energy);
+        const x = Math.max(8, Math.min(p.width - 8, obj.x * p.width + Math.cos(obj.rotation) * drift));
         const y = obj.y * p.height + Math.sin(obj.rotation) * drift;
-        const size = obj.size * Math.min(p.width / 850, 1.1) * (1 + progress * .65 * movement);
-        const alpha = envelope * (gentle ? 120 : 210) * Math.min(intensity, 1);
-        halo(x, y, size * 2.1, color, envelope * .10 * intensity);
-        p.push(); p.translate(x, y); p.rotate(obj.rotation + obj.age * .16 * movement);
-        p.stroke(...color, alpha); p.strokeWeight(1.2); p.noFill();
+        const size = obj.size * Math.min(p.width / 850, 1.1) * (1 + progress * .65 * movement) * (.75 + .65 * energy);
+        const alpha = envelope * (gentle ? 120 : 210) * Math.min(intensity, 1) * (.6 + .4 * energy);
+        halo(x, y, size * 2.1, color, envelope * (.05 + .2 * energy) * intensity);
+        p.push(); p.translate(x, y); p.rotate(obj.rotation + obj.age * (.05 + .45 * energy) * movement);
+        p.stroke(...color, alpha); p.strokeWeight(1 + 1.6 * energy); p.noFill();
         switch (obj.form) {
           case 'circle': // Brief attack: compact, short-lived filled circle.
             p.noStroke(); p.fill(...color, alpha * .9);
@@ -235,7 +248,7 @@
           case 'swirl': { // A measured loudness rise progressively unfurls the spiral.
             const growth = Math.min(1, obj.age / Math.max(.1, obj.duration));
             const steps = Math.floor(22 + growth * 125);
-            p.strokeWeight(1.8); p.beginShape();
+            p.strokeWeight(1.4 + 1.6 * energy); p.beginShape();
             for (let j = 0; j <= steps; j++) {
               const angle = j*.105, radius = size*j/147;
               p.vertex(Math.cos(angle)*radius, Math.sin(angle)*radius);
