@@ -8,8 +8,8 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
-from synesthesai.visualizer import analyze_track
-from synesthesai.inference import load_stats, predict_emotions
+from src.synesthesai.visualizer import analyze_track
+from src.synesthesai.inference import load_stats, predict_emotions
 
 
 class PipelineTests(unittest.TestCase):

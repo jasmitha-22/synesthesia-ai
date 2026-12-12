@@ -10,7 +10,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from synesthesai.rhythm import analyze_audio, analyze_cache, extract_rhythm
+from src.synesthesai.rhythm import analyze_audio, analyze_cache, extract_rhythm
 
 
 SR = 22050

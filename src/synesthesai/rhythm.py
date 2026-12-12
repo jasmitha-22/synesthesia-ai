@@ -13,7 +13,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 
-from synesthesai.rhythm_features import describe_events
+from src.synesthesai.rhythm_features import describe_events
 
 
 def extract_rhythm(
