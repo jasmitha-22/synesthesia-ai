@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 import soundfile as sf
 
-from synesthesai.visualizer import demo_audio, prepare_audio, visualizer_html, validate_emotions
+from src.synesthesai.visualizer import demo_audio, prepare_audio, visualizer_html, validate_emotions
 
 
 class VisualizerTests(unittest.TestCase):

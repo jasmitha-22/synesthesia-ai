@@ -5,9 +5,9 @@ from html import escape
 import streamlit as st
 import streamlit.components.v1 as components
 
-from synesthesai.visualizer import demo_audio, analyze_track, visualizer_html
-from synesthesai.inference import load_stats, model_paths
-from synesthesai.emotion import emotion_figure
+from src.synesthesai.visualizer import demo_audio, analyze_track, visualizer_html
+from src.synesthesai.inference import load_stats, model_paths
+from src.synesthesai.emotion import emotion_figure
 
 st.set_page_config(page_title='Synesthesia · Feel your music', layout='wide')
 st.markdown('''<style>

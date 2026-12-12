@@ -179,12 +179,12 @@ After [Local Setup](#local-setup) and [Dataset Setup](#dataset-setup), run the p
  
 ```bash
 # 1. Decode audio to log-mel arrays; build song-level splits and normalization stats (one time)
-python src/synethesia-ai/preprocess.py --audio_dir <AUDIO_DIR> --dynamic_dir <DYNAMIC_DIR> --cache_dir data/cache
+python src/synethesai/preprocess.py --audio_dir <AUDIO_DIR> --dynamic_dir <DYNAMIC_DIR> --cache_dir data/cache
  
 # 2. Train (writes best.pt, history.csv, test_metrics.json); add --gru for the GRU variant
-python src/synethesia-ai/train.py --dynamic_dir <DYNAMIC_DIR> --cache_dir data/cache
+python src/synethesai/train.py --dynamic_dir <DYNAMIC_DIR> --cache_dir data/cache
  
-# 5. Run the app
+# 3. Run the app
 python -m pip install -e '.[visualizer]'
 streamlit run app.py
 ```

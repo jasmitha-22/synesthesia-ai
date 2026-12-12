@@ -10,7 +10,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from synesthesai.rhythm import extract_rhythm
+from src.synesthesai.rhythm import extract_rhythm
 
 MAX_AUDIO_SECONDS = 600
 WEB = Path(__file__).parent / 'web'
@@ -48,7 +48,7 @@ def analyze_track(data: bytes, *, stats: dict | None = None, emotions: list | No
     CNN failure is recoverable but explicit; decode/rhythm failures propagate.
     """
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-    from synesthesai.inference import predict_emotions
+    from src.synesthesai.inference import predict_emotions
 
     report = progress or (lambda stage, state, detail: None)
     report('spectrogram', 'running', 'Decoding audio and building the full-track log-mel spectrogram')
