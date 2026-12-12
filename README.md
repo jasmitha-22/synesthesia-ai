@@ -16,7 +16,7 @@ This is our group project for **CSCI 4922: Fundamentals of Neural Networks and D
 
 ## Project Status
 
-This project is in early development. The pipeline below describes our planned implementation. Training results and instructions for running the application will be added as we build and test it.
+This is a working prototype. The full pipeline runs end to end: DEAM preprocessing, CNN training and evaluation, rhythm extraction, and a Streamlit and p5.js visualizer that animates a song from its beats and from the CNN's valence and arousal predictions.
 
 ## Our Goal
 
@@ -86,63 +86,86 @@ recording to its dynamic valence and arousal annotations, and visualize
 the recording and labels before we begin model training.
 
 
-## Planned Pipeline
-
-We will process an audio recording through two paths:
-
-1. **Emotion estimation:** Convert the audio into log-mel spectrogram windows and use a CNN to predict valence and arousal over time.
-2. **Rhythm extraction:** Use librosa to extract beat timing and rhythmic information.
-
-The visualizer will combine the outputs. Beat timing will drive rhythmic pulses, while predicted valence and arousal will influence properties such as color and movement.
-
-We plan to build the animation with p5.js and display it through a Streamlit application. The exact visual mappings are still being explored.
+## Pipeline
+ 
+An audio recording is processed through two paths that share one full-track log-mel spectrogram (22,050 Hz, 64 mel bands):
+ 
+1. **Emotion estimation:** a CNN reads a 3-second log-mel window centered on every 0.5 seconds of the track and predicts valence and arousal, each on a -1 to +1 scale.
+2. **Rhythm extraction:** librosa extracts beat timing, rhythmic attacks, and loudness rises.
+ 
+The visualizer combines the outputs. Beats and attacks create the shapes. Valence sets color, and arousal sets how energetic the scene looks (glow, size, speed, and line weight). The animation is built with p5.js and displayed through a Streamlit application. The visual mappings are design choices that have not been validated with listeners.
 
 ## Dataset
-
-We plan to use the **DEAM dataset**, which includes music recordings and human annotations of valence and arousal over time.
-
-Our first preprocessing tasks are to inspect the annotation format, align labels with audio windows, and choose a window length and stride.
-
-We will split the data by song before generating training and evaluation windows so that windows from the same recording do not appear across those splits.
-
-Dataset audio and generated training artifacts will be kept outside Git. Instructions for obtaining and organizing the data will be added during setup.
-
+ 
+We use the **DEAM dataset**, which includes 1,802 music excerpts and full songs with human annotations of valence and arousal at 2 Hz (every 0.5 seconds).
+ 
+Training uses DEAM's averaged dynamic annotations, which are already on a -1 to +1 scale and begin 15 seconds into each recording. Each training example is a 3-second log-mel window centered on one annotation timestamp, with the annotation at that time as its target. Audio before the 15-second mark is used as context but never as a target.
+ 
+Songs are split randomly (seed 42) into 70% training, 15% validation, and 15% test, so windows from the same recording never appear in more than one split. The split is saved to `splits.json` in the cache folder. It is not grouped by artist or album. Normalization statistics (`stats.json`) are computed from the training songs only.
+ 
+Dataset audio and generated training artifacts are kept outside Git.
+ 
 ## Modeling and Evaluation
+ 
+The model is a small CNN (about 19,000 trainable parameters) that takes one log-mel window of shape `(1, 64, 129)` and outputs two continuous values: valence and arousal.
+ 
+- Two blocks of 3x3 convolution, batch normalization, ReLU, and 2x2 max pooling, with 32 and then 64 filters.
+- Global average pooling, dropout (0.3), and a linear `Dense(2)` output.
+- An optional GRU (`--gru`) replaces global pooling. It averages over frequency only and reads the remaining time steps in order (about 44,000 parameters).
+ 
+Training:
+ 
+- Loss: mean squared error plus (1 - CCC), averaged over valence and arousal. The concordance correlation coefficient (CCC) measures agreement, not just correlation: it also penalizes predictions that are shifted or squashed relative to the annotations.
+- Adam (learning rate 1e-3, weight decay 1e-4) with a plateau scheduler, time and frequency masking for augmentation, a validation set, and early stopping (patience 8) on validation loss. The best weights are saved to `best.pt`.
+ 
+Evaluation on the held-out test songs is reported at the window level and at the song level (each song's window predictions averaged): RMSE, MAE, R-squared, Pearson r, and CCC for each dimension, plus accuracy-style scores (high versus low relative to the training median, and quadrant accuracy). Everything is compared with a baseline that always predicts the training mean. For any song, `python -m synesthesai.predict` plots the predicted valence and arousal timeline, and can overlay the human annotations.
+ 
+Still to do: a linear-regression baseline on audio features, a comparison of the GRU variant with the CNN-only model, and runs with several random seeds.
+ 
+### Results
+ 
+The current `best.pt` on the held-out DEAM test songs (one training run, song level):
+ 
+| | Pearson r |
+|---|---|
+| Arousal | 0.82 |
+| Valence | 0.69 |
+ 
+![Predicted versus human valence and arousal for the test songs](docs/images/eval_report.png)
+ 
+Valence is harder to predict than arousal, which matches the wider music emotion recognition literature. RMSE, MAE, R-squared, and CCC for the same run are written to `eval_metrics.json` by `python -m synesthesai.evaluate`; add them here once the final model is chosen. These numbers come from a single run on a single dataset. Published results use different splits, targets, and metrics, so they should not be compared directly with other papers.
+ 
+Known limitations:
+ 
+- The model is trained and tested on DEAM only, mostly 45-second excerpts. It has not been evaluated on other music.
+- Predictions in the first and last 1.5 seconds of a track use repeated edge frames that the model did not see in training.
+- Predicted scores cluster near zero, so the visualizer applies a display-only contrast stretch (see [Valence and arousal drive color and energy](#valence-and-arousal-drive-color-and-energy)).
+- The labels are averages across annotators, so the model does not capture disagreement between listeners.
 
-Our initial neural network will be a CNN that takes a log-mel spectrogram window as input and outputs two continuous predictions: valence and arousal.
-
-We plan to:
-
-- Train with mean squared error (MSE) loss.
-- Use a validation set and early stopping.
-- Evaluate predictions using MSE and concordance correlation coefficient (CCC).
-- Compare the CNN against a linear regression baseline using audio features.
-- Plot predicted and annotated emotion timelines to inspect how well the model follows changes within songs.
-
-If time permits, we will explore a GRU or LSTM extension to model relationships between consecutive audio windows.
-
-## Planned Tools
+## Tools
 
 | Tool | Purpose |
 |---|---|
 | Python | Audio processing, training, and evaluation |
 | librosa | Audio features, spectrograms, and beat extraction |
-| Neural network framework, to be selected | CNN implementation and training |
-| scikit-learn | Linear regression baseline and supporting utilities |
+| PyTorch | CNN implementation and training (CPU inference in the app) |
+| scikit-learn | Planned: linear regression baseline |
+| pandas, matplotlib | Label handling, evaluation reports, and emotion plots |
 | p5.js | Animated music visualization |
 | Streamlit | Application interface |
 
-## Initial Milestones
+## Milestones
 
-- [ ] Set up the shared repository and development environment.
-- [ ] Load one DEAM recording and its corresponding annotations.
-- [ ] Plot valence and arousal over time.
-- [ ] Generate a log-mel spectrogram and align audio windows with labels.
-- [ ] Establish song-level training, validation, and test splits.
-- [ ] Implement and evaluate a simple baseline.
-- [ ] Train and evaluate the CNN.
-- [ ] Build a visualizer using sample emotion values.
-- [ ] Connect model predictions and beat timing to the visualizer.
+- [x] Set up the shared repository and development environment.
+- [x] Load one DEAM recording and its corresponding annotations.
+- [x] Plot valence and arousal over time.
+- [x] Generate a log-mel spectrogram and align audio windows with labels.
+- [x] Establish song-level training, validation, and test splits.
+- [ ] Implement and evaluate a linear-regression baseline.
+- [x] Train and evaluate the CNN.
+- [x] Build a visualizer using sample emotion values.
+- [x] Connect model predictions and beat timing to the visualizer.
+- [ ] Evaluate on music outside DEAM and test the color mapping with listeners.
 
 ## Potential Applications
 
@@ -152,9 +175,21 @@ Our project will explore emotion estimation and visual expression. We are not cl
 
 ## Getting Started
 
-Setup and execution instructions will be added once we have selected our neural network framework and established the first working pipeline.
-
-The repository currently documents our project plan; a runnable application is not yet available.
+After [Local Setup](#local-setup) and [Dataset Setup](#dataset-setup), run the pipeline from the repository root. `<AUDIO_DIR>` is the folder of DEAM `.mp3` files and `<DYNAMIC_DIR>` is the folder containing the averaged `arousal.csv` and `valence.csv` (put the path in quotes if it contains spaces). Decoding mp3 files needs ffmpeg or a recent `soundfile` (0.12 or later).
+ 
+```bash
+# 1. Decode audio to log-mel arrays; build song-level splits and normalization stats (one time)
+python src/synethesia-ai/preprocess.py --audio_dir <AUDIO_DIR> --dynamic_dir <DYNAMIC_DIR> --cache_dir data/cache
+ 
+# 2. Train (writes best.pt, history.csv, test_metrics.json); add --gru for the GRU variant
+python src/synethesia-ai/train.py --dynamic_dir <DYNAMIC_DIR> --cache_dir data/cache
+ 
+# 5. Run the app
+python -m pip install -e '.[visualizer]'
+streamlit run app.py
+```
+ 
+To use a trained model in the app, copy `best.pt` and `data/cache/stats.json` into `model/`. The two files must come from the same training run.
 
 ## Beat and rhythm extraction
 
@@ -430,3 +465,10 @@ checks and may need threshold tuning.
 Older rhythm JSON without descriptors remains supported with basic circles and
 rings. Re-extract it to enable measured attack durations and crescendo swirls.
 `Text description & keyboard help` includes the same shape key.
+
+## Troubleshooting
+
+- **`UnicodeDecodeError: 'charmap' codec can't decode...` on Windows.** Text files must be read as UTF-8. The app reads its web files with `encoding='utf-8'`; if you add code that reads text files, pass the encoding too, or set `PYTHONUTF8=1` before running.
+- **"CNN not available yet" on the upload page.** The app needs `best.pt` and a matching `stats.json` (see [Connecting the group's CNN](#connecting-the-groups-cnn)). Use the `model_paths()` command above to see where it is looking.
+- **Predictions look flat or neutral.** The CNN's scores are small by nature. Raise **Color contrast** in the player, and check the raw scores in the *Valence & arousal at a glance* figure.
+- **MP3 decoding fails.** Install ffmpeg, or use `soundfile` 0.12 or later.
